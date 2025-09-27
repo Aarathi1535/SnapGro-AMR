@@ -1,0 +1,406 @@
+// import React, { useState } from 'react';
+// import { View, Text, ScrollView, Alert, StyleSheet, Picker } from 'react-native';
+// import InputField from '../components/InputField';
+// import Button from '../components/Button';
+// import FilePicker from '../components/FilePicker';
+// import { supabase } from '../supabase'; // your supabase config
+//
+// export default function UserLoginScreen({ navigation }) {
+//   const [role, setRole] = useState('rider');
+//   const [isSignup, setIsSignup] = useState(false);
+//
+//   const [uniqueId, setUniqueId] = useState('');
+//   const [password, setPassword] = useState('');
+//   const [confirmPassword, setConfirmPassword] = useState('');
+//
+//   const [usernameOrPhone, setUsernameOrPhone] = useState('');
+//   const [email, setEmail] = useState('');
+//   const [phone, setPhone] = useState('');
+//   const [vehicleNo, setVehicleNo] = useState('');
+//   const [licenseNo, setLicenseNo] = useState('');
+//   const [location, setLocation] = useState('Bulandshahr');
+//
+//   const [frontNumberPlate, setFrontNumberPlate] = useState(null);
+//   const [backNumberPlate, setBackNumberPlate] = useState(null);
+//
+//   const handleLogin = async () => {
+//     if (!uniqueId || !password) return Alert.alert('Fill all fields');
+//
+//     const table = role === 'rider' ? 'platform_riders' :
+//                   role === 'merchant' ? 'platform_merchants' :
+//                   'platform_users';
+//
+//     const { data, error } = await supabase
+//       .from(table)
+//       .select('*')
+//       .eq('unique_id', uniqueId)
+//       .eq('password', password)
+//       .single();
+//
+//     if (error || !data) return Alert.alert('Invalid credentials');
+//
+//     Alert.alert(`Welcome ${data.name || 'User'}!`);
+//
+//     if (role === 'admin') navigation.replace('AdminDashboard');
+//     else if (role === 'merchant') navigation.replace('MerchantDashboard');
+//     else navigation.replace('RiderDashboard');
+//   };
+//
+//   return (
+//     <ScrollView contentContainerStyle={styles.container}>
+//       <Text style={styles.title}>{isSignup ? 'Signup' : 'Login'}</Text>
+//
+//       {/* Role Selector */}
+//       <Picker selectedValue={role} onValueChange={setRole} style={styles.picker}>
+//         <Picker.Item label="Admin" value="admin" />
+//         <Picker.Item label="Merchant" value="merchant" />
+//         <Picker.Item label="Rider" value="rider" />
+//       </Picker>
+//
+//       {isSignup ? (
+//         <>
+//           {role === 'rider' && (
+//             <>
+//               <InputField placeholder="Full Name" value={usernameOrPhone} onChangeText={setUsernameOrPhone} />
+//               <InputField placeholder="Email" value={email} onChangeText={setEmail} />
+//               <InputField placeholder="Phone" value={phone} onChangeText={setPhone} />
+//               <InputField placeholder="Vehicle Number" value={vehicleNo} onChangeText={setVehicleNo} />
+//               <InputField placeholder="License Number" value={licenseNo} onChangeText={setLicenseNo} />
+//               <FilePicker image={frontNumberPlate} setImage={setFrontNumberPlate} />
+//               <FilePicker image={backNumberPlate} setImage={setBackNumberPlate} />
+//             </>
+//           )}
+//
+//           <InputField placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry />
+//           <InputField placeholder="Confirm Password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry />
+//
+//           <Button title="Signup" onPress={() => Alert.alert('Signup logic here')} />
+//           <Text style={styles.switchText} onPress={() => setIsSignup(false)}>Already have an account? Login</Text>
+//         </>
+//       ) : (
+//         <>
+//           <InputField placeholder="Unique ID" value={uniqueId} onChangeText={setUniqueId} />
+//           <InputField placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry />
+//           <Button title="Login" onPress={handleLogin} />
+//           <Text style={styles.switchText} onPress={() => setIsSignup(true)}>Don't have an account? Signup</Text>
+//         </>
+//       )}
+//     </ScrollView>
+//   );
+// }
+//
+// const styles = StyleSheet.create({
+//   container: { padding: 20, justifyContent: 'center' },
+//   title: { fontSize: 28, fontWeight: 'bold', textAlign: 'center', marginBottom: 20 },
+//   picker: { marginVertical: 10 },
+//   switchText: { textAlign: 'center', color: 'blue', marginTop: 10 },
+// });
+
+// -----#new
+
+// import React, { useState } from 'react';
+// import { View, Text, TextInput, Button, StyleSheet, Alert } from 'react-native';
+//
+// export default function UserLoginScreen({ navigation }) {
+//   const [email, setEmail] = useState('');
+//   const [password, setPassword] = useState('');
+//
+//   const handleLogin = () => {
+//     Alert.alert('Login Pressed', `Email: ${email}, Password: ${password}`);
+//   };
+//
+//   return (
+//     <View style={styles.container}>
+//       <Text style={styles.title}>Login</Text>
+//       <TextInput
+//         placeholder="Email"
+//         value={email}
+//         onChangeText={setEmail}
+//         style={styles.input}
+//       />
+//       <TextInput
+//         placeholder="Password"
+//         value={password}
+//         onChangeText={setPassword}
+//         secureTextEntry
+//         style={styles.input}
+//       />
+//       <Button title="Login" onPress={handleLogin} />
+//     </View>
+//   );
+// }
+//
+// const styles = StyleSheet.create({
+//   container: { flex: 1, justifyContent: 'center', padding: 20 },
+//   title: { fontSize: 28, fontWeight: 'bold', marginBottom: 20, textAlign: 'center' },
+//   input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10, marginBottom: 15 },
+// });
+
+// --------
+
+import React, { useState, useEffect } from 'react';
+import { View, Text, TextInput, Button, TouchableOpacity, Image, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import * as ImagePicker from 'react-native-image-picker';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
+import { supabase } from '../supabase';
+
+const UserLoginScreen = ({ navigation }) => {
+  const [role, setRole] = useState('rider');
+  const [isSignup, setIsSignup] = useState(false);
+
+  // Common fields
+  const [uniqueId, setUniqueId] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  // Rider fields
+  const [usernameOrPhone, setUsernameOrPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [phone, setPhone] = useState('');
+  const [vehicleNo, setVehicleNo] = useState('');
+  const [licenseNo, setLicenseNo] = useState('');
+  const [pincode, setPincode] = useState('');
+  const [stateName, setStateName] = useState('');
+  const [district, setDistrict] = useState('');
+  const [location, setLocation] = useState('Bulandshahr');
+
+  const [frontNumberPlate, setFrontNumberPlate] = useState(null);
+  const [backNumberPlate, setBackNumberPlate] = useState(null);
+
+  // Merchant fields
+  const [merchantName, setMerchantName] = useState('');
+  const [idType, setIdType] = useState('');
+  const [idNumber, setIdNumber] = useState('');
+
+  // Admin fields
+  const [adminName, setAdminName] = useState('');
+  const [adminEmail, setAdminEmail] = useState('');
+
+  // =================== LOCATION BY PIN =====================
+  const fetchLocationFromPincode = async (pin) => {
+    try {
+      const res = await axios.get(`https://api.postalpincode.in/pincode/${pin}`);
+      if (res.data[0].Status === 'Success') {
+        const postOffice = res.data[0].PostOffice[0];
+        setDistrict(postOffice.District);
+        setStateName(postOffice.State);
+      } else {
+        setDistrict('');
+        setStateName('');
+        Alert.alert('Invalid Pincode');
+      }
+    } catch (error) {
+      console.error(error);
+      Alert.alert('Failed to fetch location');
+    }
+  };
+
+  useEffect(() => {
+    if (pincode.length === 6) fetchLocationFromPincode(pincode);
+    else {
+      setDistrict('');
+      setStateName('');
+    }
+  }, [pincode]);
+
+  // =================== IMAGE PICKER =====================
+  const pickImage = async (type) => {
+    ImagePicker.launchImageLibrary({ mediaType: 'photo' }, (response) => {
+      if (response.didCancel) return;
+      if (response.errorCode) {
+        Alert.alert('Error picking image:', response.errorMessage);
+        return;
+      }
+      const asset = response.assets[0];
+      if (type === 'front') setFrontNumberPlate(asset);
+      else if (type === 'back') setBackNumberPlate(asset);
+    });
+  };
+
+  const uploadFileToSupabase = async (file, fileName) => {
+    try {
+      const response = await fetch(file.uri);
+      const blob = await response.blob();
+      const { data, error } = await supabase.storage.from('numberplate').upload(fileName, blob);
+      if (error) throw error;
+      const { data: urlData } = supabase.storage.from('numberplate').getPublicUrl(fileName);
+      return urlData.publicUrl;
+    } catch (err) {
+      console.error(err);
+      throw err;
+    }
+  };
+
+  // =================== VALIDATION =====================
+  const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+  const isValidPhone = (phone) => /^\d{10}$/.test(phone);
+
+  // =================== SIGNUP =====================
+  const handleSignup = async () => {
+    if (!password || password !== confirmPassword) return Alert.alert('Passwords do not match');
+
+    const unique_id = Date.now().toString();
+
+    try {
+      if (role === 'rider') {
+        if (!frontNumberPlate || !backNumberPlate) return Alert.alert('Upload front and back number plate');
+        const frontFileName = `front_${unique_id}_${Date.now()}.jpg`;
+        const backFileName = `back_${unique_id}_${Date.now()}.jpg`;
+        const [frontUrl, backUrl] = await Promise.all([
+          uploadFileToSupabase(frontNumberPlate, frontFileName),
+          uploadFileToSupabase(backNumberPlate, backFileName),
+        ]);
+
+        const { error } = await supabase.from('rider_requests').insert([
+          {
+            unique_id,
+            username: usernameOrPhone,
+            email,
+            phone,
+            password,
+            vehicle_number: vehicleNo,
+            driving_license_number: licenseNo,
+            front_number_plate_url: frontUrl,
+            back_number_plate_url: backUrl,
+            location,
+            district,
+            state: stateName,
+            pincode,
+            approved: false,
+          },
+        ]);
+        if (error) throw error;
+        Alert.alert('Signup request submitted. Wait for admin approval.');
+        setIsSignup(false);
+      } else if (role === 'merchant') {
+        const { error } = await supabase.from('merchant_requests').insert([
+          {
+            unique_id,
+            username: usernameOrPhone,
+            name: merchantName,
+            email,
+            phone,
+            password,
+            location,
+            district,
+            state: stateName,
+            pincode,
+            gst_number: idType === 'gst' ? idNumber : null,
+            udyam_number: idType === 'udyam' ? idNumber : null,
+            approved: false,
+          },
+        ]);
+        if (error) throw error;
+        Alert.alert('Signup request submitted. Wait for admin approval.');
+        setIsSignup(false);
+      } else if (role === 'admin') {
+        const { error } = await supabase.from('platform_users').insert([
+          { unique_id, name: adminName, email: adminEmail, password, role: 'admin' },
+        ]);
+        if (error) throw error;
+        Alert.alert('Admin created successfully');
+        setIsSignup(false);
+      }
+    } catch (err) {
+      console.error(err);
+      Alert.alert('Signup failed', err.message);
+    }
+  };
+
+  // =================== LOGIN =====================
+  const handleLogin = async () => {
+    if (!uniqueId || !password) return Alert.alert('Fill all fields');
+    setLoading(true);
+    let table = role === 'rider' ? 'platform_riders' : role === 'merchant' ? 'platform_merchants' : 'platform_users';
+    const { data, error } = await supabase.from(table).select('*').eq('unique_id', uniqueId).eq('password', password).single();
+    setLoading(false);
+    if (error || !data) return Alert.alert('Invalid credentials');
+
+    await AsyncStorage.setItem(role + '_user', JSON.stringify(data));
+    Alert.alert(`Welcome ${data.name}`);
+    // Navigate to dashboard (implement your dashboard screens)
+    if (role === 'admin') navigation.navigate('AdminDashboard');
+    else if (role === 'merchant') navigation.navigate('MerchantDashboard');
+    else navigation.navigate('RiderDashboard');
+  };
+
+  return (
+    <ScrollView contentContainerStyle={{ padding: 20 }}>
+      <Text style={{ fontSize: 24, fontWeight: 'bold', textAlign: 'center', marginBottom: 20 }}>
+        {isSignup ? 'Signup' : 'Login'}
+      </Text>
+
+      <View style={{ marginBottom: 15 }}>
+        <Text>Role</Text>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-around' }}>
+          {['admin', 'merchant', 'rider'].map(r => (
+            <TouchableOpacity key={r} onPress={() => setRole(r)} style={{ padding: 10, backgroundColor: role === r ? '#2196F3' : '#ccc', borderRadius: 5 }}>
+              <Text style={{ color: '#fff' }}>{r}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+      </View>
+
+      {isSignup ? (
+        <>
+          {role === 'rider' && (
+            <>
+              <TextInput placeholder="Full Name" value={usernameOrPhone} onChangeText={setUsernameOrPhone} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+              <TextInput placeholder="Email" value={email} onChangeText={setEmail} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+              <TextInput placeholder="Phone" value={phone} onChangeText={setPhone} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} keyboardType="phone-pad" />
+              <TextInput placeholder="Vehicle Number" value={vehicleNo} onChangeText={setVehicleNo} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+              <TextInput placeholder="License Number" value={licenseNo} onChangeText={setLicenseNo} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+
+              <Button title="Pick Front Number Plate" onPress={() => pickImage('front')} />
+              {frontNumberPlate && <Image source={{ uri: frontNumberPlate.uri }} style={{ width: 150, height: 100, marginTop: 10 }} />}
+              <Button title="Pick Back Number Plate" onPress={() => pickImage('back')} />
+              {backNumberPlate && <Image source={{ uri: backNumberPlate.uri }} style={{ width: 150, height: 100, marginTop: 10 }} />}
+
+              <TextInput placeholder="Pincode" value={pincode} onChangeText={setPincode} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} keyboardType="number-pad" />
+              <TextInput placeholder="District" value={district} editable={false} style={{ borderWidth: 1, padding: 10, marginBottom: 10, backgroundColor: '#eee' }} />
+              <TextInput placeholder="State" value={stateName} editable={false} style={{ borderWidth: 1, padding: 10, marginBottom: 10, backgroundColor: '#eee' }} />
+            </>
+          )}
+
+          {role === 'merchant' && (
+            <>
+              <TextInput placeholder="Merchant Name" value={merchantName} onChangeText={setMerchantName} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+              <TextInput placeholder="Username" value={usernameOrPhone} onChangeText={setUsernameOrPhone} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+              <TextInput placeholder="Email" value={email} onChangeText={setEmail} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+              <TextInput placeholder="Phone" value={phone} onChangeText={setPhone} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+            </>
+          )}
+
+          {role === 'admin' && (
+            <>
+              <TextInput placeholder="Full Name" value={adminName} onChangeText={setAdminName} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+              <TextInput placeholder="Email" value={adminEmail} onChangeText={setAdminEmail} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+            </>
+          )}
+
+          <TextInput placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+          <TextInput placeholder="Confirm Password" value={confirmPassword} onChangeText={setConfirmPassword} secureTextEntry style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+          <Button title="Signup" onPress={handleSignup} />
+          <TouchableOpacity onPress={() => setIsSignup(false)} style={{ marginTop: 10 }}>
+            <Text style={{ color: 'blue', textAlign: 'center' }}>Already have an account? Login</Text>
+          </TouchableOpacity>
+        </>
+      ) : (
+        <>
+          <TextInput placeholder="Unique ID" value={uniqueId} onChangeText={setUniqueId} style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+          <TextInput placeholder="Password" value={password} onChangeText={setPassword} secureTextEntry style={{ borderWidth: 1, padding: 10, marginBottom: 10 }} />
+          {loading ? <ActivityIndicator size="large" /> : <Button title="Login" onPress={handleLogin} />}
+          <TouchableOpacity onPress={() => setIsSignup(true)} style={{ marginTop: 10 }}>
+            <Text style={{ color: 'blue', textAlign: 'center' }}>Don't have an account? Signup</Text>
+          </TouchableOpacity>
+        </>
+      )}
+    </ScrollView>
+  );
+};
+
+export default UserLoginScreen;
+
+
