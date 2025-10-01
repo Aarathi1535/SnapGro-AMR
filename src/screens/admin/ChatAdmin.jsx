@@ -17,7 +17,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 // Import your Supabase client
-// import { supabase } from '../supabase';
+import { supabase } from '../supabase';
 
 const { width, height } = Dimensions.get('window');
 const adminId = 'c730264a-5d9d-4e12-a63a-887392a84e6c'; // Replace with real admin UUID
