@@ -14,7 +14,7 @@ import {
 import { Ionicons } from '@expo/vector-icons'; // For back arrow icon
 import AsyncStorage from '@react-native-async-storage/async-storage';
 // Import your Supabase client
-// import { supabase } from '../supabase';
+import { supabase } from '../supabase';
 
 const { width, height } = Dimensions.get('window');
 const USERS_PER_PAGE = 12;
