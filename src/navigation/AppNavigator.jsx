@@ -113,29 +113,102 @@
 // ------------
 
 // AppNavigator.jsx
-import React from "react";
+//06-10-2025
+// import React from "react";
+// import { NavigationContainer } from "@react-navigation/native";
+// import { createDrawerNavigator } from "@react-navigation/drawer";
+// import { createNativeStackNavigator } from "@react-navigation/native-stack";
+
+// // Screens
+// import AdminDashboard from "../screens/admin/AdminDashboard";
+// import OrdersScreen from "../screens/admin/OrderManagement1";
+// import ChatScreen from "../screens/admin/ChatScreen";
+// import UserList from "../screens/admin/UserList";
+// import AdminUsers from "../screens/admin/AdminUsersPage";
+// import ManageProducts from "../screens/admin/ProductManagement";
+// import UsersPage from "../screens/admin/CreateUserPage";
+// import RiderApproval from "../screens/admin/RiderApprovalPanel";
+// import RiderMerchantDetails from "../screens/admin/RiderMerchantDetails";
+// import UserLogin from "../screens/admin/UserLoginScreen"; 
+// const Drawer = createDrawerNavigator();
+// const Stack = createNativeStackNavigator();
+
+// function AdminDrawer() {
+//   return (
+//     <Drawer.Navigator initialRouteName="Login">
+//       <Drawer.Screen name="Login" component={UserLogin} />
+//       <Drawer.Screen name="Dashboard" component={AdminDashboard} />
+//       <Drawer.Screen name="OrdersScreen" component={OrdersScreen} />
+//       <Drawer.Screen name="ChatScreen" component={ChatScreen} />
+//       <Drawer.Screen name="UserList" component={UserList} />
+//       <Drawer.Screen name="AdminUsers" component={AdminUsers} />
+//       <Drawer.Screen name="ManageProducts" component={ManageProducts} />
+//       <Drawer.Screen name="UsersPage" component={UsersPage} />
+//       <Drawer.Screen name="RiderApproval" component={RiderApproval} />
+//       <Drawer.Screen
+//         name="RiderMerchantDetails"
+//         component={RiderMerchantDetails}
+//       />
+//     </Drawer.Navigator>
+//   );
+// }
+
+// export default function AppNavigator() {
+//   return (
+//     <NavigationContainer>
+//       <Stack.Navigator screenOptions={{ headerShown: false }}>
+//         {/* Drawer inside Stack */}
+//         <Stack.Screen name="AdminDrawer" component={AdminDrawer} />
+//       </Stack.Navigator>
+//     </NavigationContainer>
+//   );
+// }
+
+
+
+import React, { useState } from "react";
 import { NavigationContainer } from "@react-navigation/native";
 import { createDrawerNavigator } from "@react-navigation/drawer";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
-// Screens
+// Admin Screens
 import AdminDashboard from "../screens/admin/AdminDashboard";
-import OrdersScreen from "../screens/admin/OrdersScreen";
+import OrdersScreen from "../screens/admin/OrderManagement1";
 import ChatScreen from "../screens/admin/ChatScreen";
 import UserList from "../screens/admin/UserList";
-import AdminUsers from "../screens/admin/AdminUsers";
-import ManageProducts from "../screens/admin/ManageProducts";
-import UsersPage from "../screens/admin/UsersPage";
-import RiderApproval from "../screens/admin/RiderApproval";
+import AdminUsers from "../screens/admin/AdminUsersPage";
+import ManageProducts from "../screens/admin/ProductManagement";
+import UsersPage from "../screens/admin/CreateUserPage";
+import RiderApproval from "../screens/admin/RiderApprovalPanel";
 import RiderMerchantDetails from "../screens/admin/RiderMerchantDetails";
+import UserLogin from "../screens/admin/UserLoginScreen";
+
+// Rider Screens
+import RiderDashboard from "../screens/rider/RiderDashboard";
+import ChatRider from "../screens/rider/ChatRider";
+import RiderEarnings from "../screens/rider/RiderEarnings";
+import RiderOrders from "../screens/rider/RiderProfile";
+import RiderProfile from "../screens/rider/RiderProfile";
+import RiderSidebar from "../screens/rider/RiderSidebar";
+
+// Merchant Screens
+import MerchantDashboard from "../screens/merchant/MerchantDashboard";
+import AddProducts from "../screens/merchant/AddProducts";
+import ChatMerchant from "../screens/merchant/ChatMerchant";
+import MerchantHeader from "../screens/merchant/MerchantHeader";
+import MerchantOrders from "../screens/merchant/MerchantOrders";
+import MerchantSidebar from "../screens/merchant/MerchantSidebar";
 
 const Drawer = createDrawerNavigator();
 const Stack = createNativeStackNavigator();
 
+/* ----------- DRAWERS FOR DIFFERENT ROLES ----------- */
+
+// 🟦 Admin Drawer
 function AdminDrawer() {
   return (
-    <Drawer.Navigator initialRouteName="Dashboard">
-      <Drawer.Screen name="Dashboard" component={AdminDashboard} />
+    <Drawer.Navigator initialRouteName="AdminDashboard">
+      <Drawer.Screen name="AdminDashboard" component={AdminDashboard} />
       <Drawer.Screen name="OrdersScreen" component={OrdersScreen} />
       <Drawer.Screen name="ChatScreen" component={ChatScreen} />
       <Drawer.Screen name="UserList" component={UserList} />
@@ -143,22 +216,70 @@ function AdminDrawer() {
       <Drawer.Screen name="ManageProducts" component={ManageProducts} />
       <Drawer.Screen name="UsersPage" component={UsersPage} />
       <Drawer.Screen name="RiderApproval" component={RiderApproval} />
-      <Drawer.Screen
-        name="RiderMerchantDetails"
-        component={RiderMerchantDetails}
-      />
+      <Drawer.Screen name="RiderMerchantDetails" component={RiderMerchantDetails} />
     </Drawer.Navigator>
   );
 }
 
+// 🟩 Rider Drawer
+function RiderDrawer() {
+  return (
+    <Drawer.Navigator initialRouteName="RiderDashboard">
+      <Drawer.Screen name="RiderDashboard" component={RiderDashboard} />
+      <Drawer.Screen name="ChatRider" component={ChatRider} />
+      <Drawer.Screen name="RiderEarnings" component={RiderEarnings} />
+      <Drawer.Screen name="RiderOrders" component={RiderOrders} />
+      <Drawer.Screen name="RiderProfile" component={RiderProfile} />
+      <Drawer.Screen name="RiderSidebar" component={RiderSidebar} />
+    </Drawer.Navigator>
+  );
+}
+
+// 🟧 Merchant Drawer
+function MerchantDrawer() {
+  return (
+    <Drawer.Navigator initialRouteName="MerchantDashboard">
+      <Drawer.Screen name="MerchantDashboard" component={MerchantDashboard} />
+      <Drawer.Screen name="MerchantOrders" component={MerchantOrders} />
+      <Drawer.Screen name="ChatMerchant" component={ChatMerchant} />
+      <Drawer.Screen name="AddProducts" component={AddProducts} />
+    </Drawer.Navigator>
+  );
+}
+
+/* ----------- MAIN NAVIGATION FLOW ----------- */
 export default function AppNavigator() {
+  const [userRole, setUserRole] = useState(null);
+
+  const handleLoginSuccess = (role) => {
+    setUserRole(role);
+  };
+
   return (
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
-        {/* Drawer inside Stack */}
-        <Stack.Screen name="AdminDrawer" component={AdminDrawer} />
+        {!userRole ? (
+          // Show login screen when not authenticated
+          <Stack.Screen name="Login">
+            {(props) => (
+              <UserLogin {...props} onLoginSuccess={handleLoginSuccess} />
+            )}
+          </Stack.Screen>
+        ) : (
+          // Show role-based drawer when authenticated
+          <>
+            {userRole === "admin" && (
+              <Stack.Screen name="Admin" component={AdminDrawer} />
+            )}
+            {userRole === "rider" && (
+              <Stack.Screen name="Rider" component={RiderDrawer} />
+            )}
+            {userRole === "merchant" && (
+              <Stack.Screen name="Merchant" component={MerchantDrawer} />
+            )}
+          </>
+        )}
       </Stack.Navigator>
     </NavigationContainer>
   );
 }
-

@@ -69,7 +69,7 @@ const UserList = () => {
 
   const handleChatClick = (email) => {
     setUnreadMessages((prev) => ({ ...prev, [email]: false }));
-    navigation.navigate("ChatScreen", { email }); // ✅ Pass email to Chat screen
+    navigation.navigate("ChatScreen", {  email: email}); // ✅ Pass email to Chat screen
   };
 
   const renderItem = ({ item }) => (

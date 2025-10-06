@@ -17,10 +17,8 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
 import { Picker } from '@react-native-picker/picker';
-import { supabase } from '../supabase';
-
+import { supabase } from '../../supabase';
 const { width, height } = Dimensions.get('window');
 
 const ProductManagement = ({ navigation }) => {

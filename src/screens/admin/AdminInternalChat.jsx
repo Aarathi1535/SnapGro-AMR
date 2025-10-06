@@ -8,8 +8,7 @@ import {
   Alert,
   ActivityIndicator,
 } from 'react-native';
-import { supabase } from '../supabase';
-
+import { supabase } from '../../supabase';
 const AdminInternalChat = ({ onMessageSent }) => {
   const [senderName, setSenderName] = useState('');
   const [content, setContent] = useState('');

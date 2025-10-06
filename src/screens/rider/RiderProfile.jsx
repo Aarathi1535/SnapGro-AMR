@@ -15,7 +15,7 @@ import {
   Platform,
   Share,
 } from 'react-native';
-import { supabase } from '../supabase';
+import { supabase } from "../../supabase";
 import Icon from 'react-native-vector-icons/Ionicons';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { showMessage } from 'react-native-flash-message';

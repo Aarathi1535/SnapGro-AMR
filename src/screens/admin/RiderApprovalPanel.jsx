@@ -14,9 +14,7 @@ import {
   ScrollView,
   Image,
 } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { supabase } from '../supabase';
-
+import { supabase } from '../../supabase';
 const { width } = Dimensions.get('window');
 
 const RiderApprovalPanel = ({ navigation }) => {

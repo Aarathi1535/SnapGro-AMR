@@ -1,17 +1,19 @@
 // RiderDashboard.jsx
 import React, { useState, useEffect } from "react";
-import { useLocation } from "react-router-dom";
-import ChatRider from "./ChatRider";
-import RiderProfile from "./RiderProfile";
-import RiderOrders from "./RiderOrders";
-import RiderEarnings from "./RiderEarnings";
-import { supabase } from "../supabase";
-import "./RiderDashboard.css";
+import {
+  View,
+  Text,
+  TouchableOpacity,
+  Button,
+  StyleSheet,
+  ScrollView,
+} from "react-native";
+import { useRoute } from "@react-navigation/native";
+import { supabase } from "../../supabase";
 
-const RiderDashboard = ({ currentUser: propCurrentUser }) => {
-  const location = useLocation();
-  const currentUser =
-    propCurrentUser || (location.state && location.state.currentUser);
+export default function RiderDashboard() {
+  const route = useRoute();
+  const currentUser = route.params?.currentUser;
 
   const [activePage, setActivePage] = useState("dashboard");
   const [isOnline, setIsOnline] = useState(false);
@@ -22,7 +24,6 @@ const RiderDashboard = ({ currentUser: propCurrentUser }) => {
     }
   }, [currentUser]);
 
-  // ✅ Fetch rider availability
   const fetchAvailability = async () => {
     try {
       const { data, error } = await supabase
@@ -32,9 +33,9 @@ const RiderDashboard = ({ currentUser: propCurrentUser }) => {
         .single();
 
       if (!error && data) {
-        if (data.hasOwnProperty("is_online")) {
+        if ("is_online" in data) {
           setIsOnline(data.is_online);
-        } else if (data.hasOwnProperty("status")) {
+        } else if ("status" in data) {
           setIsOnline(data.status === "online");
         } else {
           setIsOnline(false);
@@ -46,7 +47,6 @@ const RiderDashboard = ({ currentUser: propCurrentUser }) => {
     }
   };
 
-  // ✅ Toggle availability
   const toggleAvailability = async () => {
     const newStatus = !isOnline;
 
@@ -64,16 +64,14 @@ const RiderDashboard = ({ currentUser: propCurrentUser }) => {
       }
 
       let updateData = {};
-      if (riderData.hasOwnProperty("is_online")) {
+      if ("is_online" in riderData) {
         updateData.is_online = newStatus;
-      } else if (riderData.hasOwnProperty("status")) {
+      } else if ("status" in riderData) {
         updateData.status = newStatus ? "online" : "offline";
       } else {
         setIsOnline(newStatus);
         alert(
-          `Status changed to ${
-            newStatus ? "Online" : "Offline"
-          }, but not saved in DB.`
+          `Status changed to ${newStatus ? "Online" : "Offline"}, but not saved in DB.`
         );
         return;
       }
@@ -96,104 +94,107 @@ const RiderDashboard = ({ currentUser: propCurrentUser }) => {
   };
 
   if (!currentUser) {
-    return <div className="error">No rider user info found.</div>;
+    return (
+      <View style={styles.center}>
+        <Text style={{ color: "red" }}>No rider user info found.</Text>
+      </View>
+    );
   }
 
-  // ✅ Page Renderer
   const renderContent = () => {
     switch (activePage) {
       case "dashboard":
         return (
-          <div>
-            <h1>Welcome, {currentUser.name}!</h1>
-            <div style={{ marginTop: "2rem" }}>
-              <p>
-                <strong>Email:</strong> {currentUser.email}
-              </p>
-              <p>
-                <strong>Location:</strong> {currentUser.location}
-              </p>
-              <p className="status-active">
-                Status:{" "}
-                <strong style={{ color: isOnline ? "green" : "red" }}>
-                  {isOnline ? "Online" : "Offline"}
-                </strong>
-              </p>
-              <button
-                onClick={toggleAvailability}
-                style={{ marginTop: "1rem", padding: "0.5rem 1rem" }}
-              >
-                {isOnline ? "Go Offline" : "Go Online"}
-              </button>
-            </div>
-          </div>
-        );
-      case "profile":
-        return <RiderProfile />;
-      case "orders":
-        return (
-          <div>
-            <h2>Order Management</h2>
-            <RiderOrders riderId={currentUser.id} />
-          </div>
-        );
-      case "earnings":
-        return <RiderEarnings />;
-      case "chat":
-        return (
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end" }}>
-            <ChatRider
-              currentUser={currentUser}
-              onClose={() => setActivePage("dashboard")}
+          <View style={styles.dashboard}>
+            <Text style={styles.title}>Welcome, {currentUser.name}!</Text>
+            <Text>Email: {currentUser.email}</Text>
+            <Text>Location: {currentUser.location}</Text>
+            <Text style={{ color: isOnline ? "green" : "red" }}>
+              Status: {isOnline ? "Online" : "Offline"}
+            </Text>
+            <Button
+              title={isOnline ? "Go Offline" : "Go Online"}
+              onPress={toggleAvailability}
             />
-          </div>
+          </View>
         );
+
+      case "profile":
+        return <Text>Profile Page</Text>; // Replace with RiderProfile component
+
+      case "orders":
+        return <Text>Orders Page</Text>; // Replace with RiderOrders component
+
+      case "earnings":
+        return <Text>Earnings Page</Text>; // Replace with RiderEarnings component
+
+      case "chat":
+        return <Text>Chat Page</Text>; // Replace with ChatRider component
+
       default:
         return null;
     }
   };
 
   return (
-    <div
-      className="rider-dashboard-container"
-      style={{ minHeight: "100vh", display: "flex", backgroundColor: "#d8e9fe" }}
-    >
+    <View style={styles.container}>
       {/* Sidebar */}
-      <div className="rider-sidebar open" style={{ position: "relative", left: 0 }}>
-        <div style={{ fontWeight: "bold", fontSize: "1.3rem", marginBottom: "2rem" }}>
-          Rider
-        </div>
-        <ul className="rider-menu-items">
-          <li onClick={() => setActivePage("dashboard")} style={{ fontWeight: activePage === "dashboard" ? "bold" : undefined }}>
-            Dashboard
-          </li>
-          <li onClick={() => setActivePage("profile")} style={{ fontWeight: activePage === "profile" ? "bold" : undefined }}>
-            Profile
-          </li>
-          <li onClick={() => setActivePage("orders")} style={{ fontWeight: activePage === "orders" ? "bold" : undefined }}>
-            Order Management
-          </li>
-          <li onClick={() => setActivePage("earnings")} style={{ fontWeight: activePage === "earnings" ? "bold" : undefined }}>
-            Earnings
-          </li>
-          <li
-            onClick={() => setActivePage("chat")}
-            style={{
-              color: activePage === "chat" ? "#4cc9f0" : undefined,
-              fontWeight: activePage === "chat" ? "bold" : undefined,
-            }}
-          >
-            Chat with Admin
-          </li>
-        </ul>
-      </div>
+      <View style={styles.sidebar}>
+        <Text style={styles.sidebarTitle}>Rider</Text>
+
+        <ScrollView>
+          {["dashboard", "profile", "orders", "earnings", "chat"].map(
+            (page) => (
+              <TouchableOpacity
+                key={page}
+                onPress={() => setActivePage(page)}
+                style={[
+                  styles.sidebarItem,
+                  activePage === page && styles.activeSidebarItem,
+                ]}
+              >
+                <Text
+                  style={{
+                    fontWeight: activePage === page ? "bold" : "normal",
+                  }}
+                >
+                  {page.charAt(0).toUpperCase() + page.slice(1)}
+                </Text>
+              </TouchableOpacity>
+            )
+          )}
+        </ScrollView>
+      </View>
 
       {/* Main Content */}
-      <div style={{ flex: 1, padding: "2rem", backgroundColor: "#d8e9fe" }}>
-        {renderContent()}
-      </div>
-    </div>
+      <View style={styles.mainContent}>{renderContent()}</View>
+    </View>
   );
-};
+}
 
-export default RiderDashboard;
+const styles = StyleSheet.create({
+  container: { flex: 1, flexDirection: "row", backgroundColor: "#d8e9fe" },
+  sidebar: {
+    width: 150,
+    backgroundColor: "#fff",
+    padding: 10,
+    borderRightWidth: 1,
+    borderColor: "#ccc",
+  },
+  sidebarTitle: {
+    fontWeight: "bold",
+    fontSize: 18,
+    marginBottom: 20,
+  },
+  sidebarItem: {
+    paddingVertical: 10,
+    paddingHorizontal: 5,
+  },
+  activeSidebarItem: {
+    backgroundColor: "#e0f7ff",
+  },
+  mainContent: { flex: 1, padding: 20 },
+  dashboard: { flex: 1 },
+  title: { fontSize: 22, fontWeight: "bold", marginBottom: 10 },
+  center: { flex: 1, justifyContent: "center", alignItems: "center" },
+});

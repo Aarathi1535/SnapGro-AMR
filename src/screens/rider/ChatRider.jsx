@@ -1,11 +1,23 @@
-import React, { useState, useEffect } from "react";
-import supabase from "../utils/supabase";
+import React, { useState, useEffect, useRef } from "react";
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  FlatList,
+  StyleSheet,
+  KeyboardAvoidingView,
+  Platform,
+} from "react-native";
+import { supabase } from "../../supabase";
 
-const ChatRider = ({ currentUser, onChatClose }) => {
+export default function ChatRider({ currentUser, onChatClose }) {
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState("");
   const [adminUser, setAdminUser] = useState(null);
   const [isChatOpen, setIsChatOpen] = useState(true);
+
+  const flatListRef = useRef();
 
   // Fetch admin user
   useEffect(() => {
@@ -76,7 +88,6 @@ const ChatRider = ({ currentUser, onChatClose }) => {
     };
   }, [currentUser, adminUser]);
 
-  // Send message
   const sendMessage = async () => {
     if (!newMessage.trim() || !adminUser) return;
 
@@ -94,42 +105,118 @@ const ChatRider = ({ currentUser, onChatClose }) => {
 
   if (!isChatOpen) {
     return (
-      <div className="rider-chat-container">
-        <button onClick={() => setIsChatOpen(true)}>💬 Open Chat</button>
-      </div>
+      <View style={styles.closedChat}>
+        <TouchableOpacity onPress={() => setIsChatOpen(true)}>
+          <Text style={styles.openChatButton}>💬 Open Chat</Text>
+        </TouchableOpacity>
+      </View>
     );
   }
 
   return (
-    <div className="rider-chat-container chat-over-sidebar-fix">
-      <div className="chats-box">
-        <h2>Chat with Admin</h2>
-        <button onClick={() => setIsChatOpen(false)}>❌ Close</button>
-        <div className="messages">
-          {messages.map((msg, idx) => (
-            <div
-              key={idx}
-              className={`message-bubble ${
-                msg.sender_id === currentUser.id ? "rider" : "admin"
-              }`}
-            >
-              <p>{msg.message}</p>
-            </div>
-          ))}
-        </div>
-        <div className="chat-input">
-          <input
-            type="text"
-            placeholder="Type a message..."
-            value={newMessage}
-            onChange={(e) => setNewMessage(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-          />
-          <button onClick={sendMessage}>Send</button>
-        </div>
-      </div>
-    </div>
-  );
-};
+    <KeyboardAvoidingView
+      style={styles.container}
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      keyboardVerticalOffset={80}
+    >
+      <View style={styles.chatHeader}>
+        <Text style={styles.chatTitle}>Chat with Admin</Text>
+        <TouchableOpacity onPress={() => setIsChatOpen(false)}>
+          <Text style={styles.closeButton}>❌ Close</Text>
+        </TouchableOpacity>
+      </View>
 
-export default ChatRider;
+      <FlatList
+        ref={flatListRef}
+        data={messages}
+        keyExtractor={(item, index) => index.toString()}
+        style={styles.messages}
+        onContentSizeChange={() =>
+          flatListRef.current.scrollToEnd({ animated: true })
+        }
+        renderItem={({ item }) => (
+          <View
+            style={[
+              styles.messageBubble,
+              item.sender_id === currentUser.id
+                ? styles.riderMessage
+                : styles.adminMessage,
+            ]}
+          >
+            <Text style={styles.messageText}>{item.message}</Text>
+          </View>
+        )}
+      />
+
+      <View style={styles.inputContainer}>
+        <TextInput
+          style={styles.input}
+          placeholder="Type a message..."
+          value={newMessage}
+          onChangeText={setNewMessage}
+          onSubmitEditing={sendMessage}
+        />
+        <TouchableOpacity style={styles.sendButton} onPress={sendMessage}>
+          <Text style={styles.sendButtonText}>Send</Text>
+        </TouchableOpacity>
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, backgroundColor: "#f9f9f9" },
+  closedChat: {
+    padding: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  openChatButton: {
+    backgroundColor: "#4cc9f0",
+    color: "white",
+    padding: 10,
+    borderRadius: 5,
+    fontWeight: "bold",
+  },
+  chatHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    padding: 10,
+    backgroundColor: "#4cc9f0",
+  },
+  chatTitle: { fontSize: 18, color: "white", fontWeight: "bold" },
+  closeButton: { color: "white", fontWeight: "bold" },
+  messages: { flex: 1, padding: 10 },
+  messageBubble: {
+    padding: 10,
+    borderRadius: 10,
+    marginVertical: 5,
+    maxWidth: "80%",
+  },
+  riderMessage: { backgroundColor: "#d8e9fe", alignSelf: "flex-end" },
+  adminMessage: { backgroundColor: "#e5e5e5", alignSelf: "flex-start" },
+  messageText: { fontSize: 16 },
+  inputContainer: {
+    flexDirection: "row",
+    padding: 10,
+    borderTopWidth: 1,
+    borderColor: "#ccc",
+  },
+  input: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#ccc",
+    borderRadius: 25,
+    paddingHorizontal: 15,
+    height: 40,
+    backgroundColor: "white",
+  },
+  sendButton: {
+    justifyContent: "center",
+    paddingHorizontal: 15,
+    backgroundColor: "#4cc9f0",
+    borderRadius: 25,
+    marginLeft: 5,
+  },
+  sendButtonText: { color: "white", fontWeight: "bold" },
+});

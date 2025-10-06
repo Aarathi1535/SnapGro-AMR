@@ -1,5 +1,6 @@
 import React, { useRef, useEffect } from "react";
 import { View, Text, StyleSheet, Animated, Dimensions } from "react-native";
+import LinearGradient from "react-native-linear-gradient";
 
 const { height, width } = Dimensions.get("window");
 
@@ -24,12 +25,17 @@ const RiderEarnings = () => {
   }, [floatAnim]);
 
   return (
-    <View style={styles.earningsContainer}>
-      <Animated.View style={[styles.comingSoonBox, { transform: [{ translateY: floatAnim }] }]}>
+    <LinearGradient
+      colors={["#6dd5ed", "#2193b0"]}
+      style={styles.earningsContainer}
+    >
+      <Animated.View
+        style={[styles.comingSoonBox, { transform: [{ translateY: floatAnim }] }]}
+      >
         <Text style={styles.heading}>💰 Rider Earnings</Text>
         <Text style={styles.subText}>🚧 This feature is coming soon 🚀</Text>
       </Animated.View>
-    </View>
+    </LinearGradient>
   );
 };
 
@@ -37,8 +43,6 @@ const styles = StyleSheet.create({
   earningsContainer: {
     height: height,
     width: width,
-    backgroundColor: "linear-gradient(135deg, #6dd5ed, #2193b0)", // RN doesn’t support CSS gradients directly
-    backgroundColor: "#2193b0", // fallback solid
     alignItems: "center",
     justifyContent: "center",
   },
