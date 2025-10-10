@@ -5,7 +5,6 @@ import {
   TouchableOpacity,
   StyleSheet,
   Modal,
-  Animated,
   Dimensions,
   Platform,
   StatusBar,
