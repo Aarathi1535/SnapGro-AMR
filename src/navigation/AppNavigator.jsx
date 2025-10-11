@@ -711,19 +711,29 @@ function AdminDrawer() {
 }
 
 /* ------------------- RIDER DRAWER ------------------- */
+/* ------------------- RIDER DRAWER ------------------- */
 function RiderDrawer({ currentUser }) {
   return (
     <Drawer.Navigator initialRouteName="RiderDashboard">
       <Drawer.Screen name="RiderDashboard">
         {(props) => <RiderDashboard {...props} currentUser={currentUser} />}
       </Drawer.Screen>
-      <Drawer.Screen name="ChatRider" component={ChatRider} />
-      <Drawer.Screen name="RiderEarnings" component={RiderEarnings} />
-      <Drawer.Screen name="RiderOrders" component={RiderOrders} />
-      <Drawer.Screen name="RiderProfile" component={RiderProfile} />
+      <Drawer.Screen name="ChatRider">
+        {(props) => <ChatRider {...props} currentUser={currentUser} />}
+      </Drawer.Screen>
+      <Drawer.Screen name="RiderEarnings">
+        {(props) => <RiderEarnings {...props} currentUser={currentUser} />}
+      </Drawer.Screen>
+      <Drawer.Screen name="RiderOrders">
+        {(props) => <RiderOrders {...props} currentUser={currentUser} />}
+      </Drawer.Screen>
+      <Drawer.Screen name="RiderProfile">
+        {(props) => <RiderProfile {...props} currentUser={currentUser} />}
+      </Drawer.Screen>
     </Drawer.Navigator>
   );
 }
+
 
 
 /* ------------------- MERCHANT DRAWER ------------------- */

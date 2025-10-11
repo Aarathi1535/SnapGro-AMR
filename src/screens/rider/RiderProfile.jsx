@@ -627,301 +627,705 @@
 //   );
 // };
 
-// export default RiderOrders;
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import {
   View,
   Text,
   TextInput,
   TouchableOpacity,
+  Image,
   ScrollView,
-  FlatList,
-  StyleSheet,
   Alert,
   ActivityIndicator,
-  Modal,
-  RefreshControl,
-  Dimensions,
+  StyleSheet,
   Platform,
-  Share,
+  Linking,
 } from "react-native";
+import * as ImagePicker from "react-native-image-picker";
 import { supabase } from "../../supabase";
-import Icon from "react-native-vector-icons/Ionicons";
-import MaterialIcons from "react-native-vector-icons/MaterialIcons";
-import { showMessage } from "react-native-flash-message";
-import RNPrint from "react-native-print";
 
-const RiderProfile = ({ riderId, navigation }) => {
-  const [assignedOrders, setAssignedOrders] = useState([]);
+const LICENCE_BUCKET = "licences";
+const PHOTO_BUCKET = "rider-photos";
+const NUMBERPLATE_BUCKET = "numberplate";
+
+const isUuid = (v) =>
+  typeof v === "string" &&
+  /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/.test(
+    v
+  );
+
+const resolveRiderUUID = (riderObj) => {
+  if (!riderObj) return null;
+  return riderObj.id || riderObj.user?.id || riderObj.rider_id || null;
+};
+
+const RiderProfile = ({ currentUser, navigation }) => {
+  const [formData, setFormData] = useState({
+    name: "",
+    username: "",
+    password: "",
+    location: "",
+    vehicle_number: "",
+  });
+
+  const [licenceFile, setLicenceFile] = useState(null);
+  const [photoFile, setPhotoFile] = useState(null);
+  const [frontPlateFile, setFrontPlateFile] = useState(null);
+  const [backPlateFile, setBackPlateFile] = useState(null);
+
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [licenceUrl, setLicenceUrl] = useState("");
+  const [frontPlateUrl, setFrontPlateUrl] = useState("");
+  const [backPlateUrl, setBackPlateUrl] = useState("");
+
+  const [uploading, setUploading] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [selectedOrder, setSelectedOrder] = useState(null);
-  const [currentTab, setCurrentTab] = useState("assigned");
-  const [searchTerm, setSearchTerm] = useState("");
-  const [detailModalVisible, setDetailModalVisible] = useState(false);
-  const [actionLoading, setActionLoading] = useState(false);
+  const [isEditing, setIsEditing] = useState(false);
 
-  let channel = null;
+  const riderId = useMemo(() => resolveRiderUUID(currentUser), [currentUser]);
 
+  // Auto fetch location using React Native's geolocation (no extra packages)
   useEffect(() => {
-    fetchAssignedOrders();
-    subscribeToOrderUpdates();
-
-    return () => {
-      if (channel) supabase.removeChannel(channel);
-    };
-  }, [riderId]);
-
-  const subscribeToOrderUpdates = () => {
-    channel = supabase
-      .channel("rider_order_updates")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "order_riders",
-          filter: `rider_id=eq.${riderId}`,
+    if (navigator.geolocation) {
+      navigator.geolocation.getCurrentPosition(
+        (position) => {
+          const { latitude, longitude } = position.coords;
+          setFormData((prev) => ({
+            ...prev,
+            location: `Lat: ${latitude}, Lon: ${longitude}`,
+          }));
+          console.log('Location fetched:', latitude, longitude);
         },
-        () => fetchAssignedOrders()
-      )
-      .subscribe();
+        (error) => {
+          console.warn("Location error:", error);
+          setFormData((prev) => ({
+            ...prev,
+            location: "Location not available",
+          }));
+        },
+        {
+          enableHighAccuracy: true,
+          timeout: 15000,
+          maximumAge: 10000,
+        }
+      );
+    } else {
+      setFormData((prev) => ({
+        ...prev,
+        location: "Geolocation not supported",
+      }));
+    }
+  }, []);
+
+  // Load current user data
+  useEffect(() => {
+    if (currentUser) {
+      setFormData((prev) => ({
+        ...prev,
+        name: currentUser.name || currentUser.username || "",
+        username: currentUser.username || "",
+        password: currentUser.password || "",
+        location: currentUser.location || prev.location,
+        vehicle_number: currentUser.vehicle_number || "",
+      }));
+      setPhotoUrl(currentUser.profilePhoto || "");
+    }
+  }, [currentUser]);
+
+  // Fetch profile from database
+  useEffect(() => {
+    const fetchProfile = async () => {
+      try {
+        if (!riderId || !isUuid(riderId)) {
+          setLoading(false);
+          return;
+        }
+
+        const { data, error } = await supabase
+          .from("rider_profiles")
+          .select("*")
+          .eq("rider_id", riderId)
+          .maybeSingle();
+
+        if (error) {
+          console.error("❌ Error fetching profile:", error);
+          setLoading(false);
+          return;
+        }
+
+        if (data) {
+          setFormData({
+            name: data.full_name || "",
+            username: data.username || "",
+            password: data.password || "",
+            location: data.location || "",
+            vehicle_number: data.vehicle_number || "",
+          });
+          setPhotoUrl(data.profile_photo_url || "");
+          setLicenceUrl(data.license_photo_url || "");
+          setFrontPlateUrl(data.front_number_plate_url || "");
+          setBackPlateUrl(data.back_number_plate_url || "");
+        }
+      } catch (err) {
+        console.error("❌ Error fetching profile:", err.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchProfile();
+  }, [riderId, currentUser]);
+
+  const handleChange = (name, value) => {
+    if (isEditing) {
+      setFormData((prev) => ({ ...prev, [name]: value }));
+    }
   };
 
-  const fetchAssignedOrders = async () => {
-    try {
-      setLoading(true);
-      const { data: riderAssignments, error: riderError } = await supabase
-        .from("order_riders")
-        .select("*")
-        .eq("rider_id", riderId);
+  const pickImage = (type) => {
+    if (!isEditing) return;
 
-      if (riderError) throw riderError;
+    const options = {
+      mediaType: 'photo',
+      includeBase64: false,
+      maxHeight: 2000,
+      maxWidth: 2000,
+    };
 
-      const orderIds = riderAssignments.map((a) => a.order_id);
-
-      if (!orderIds.length) {
-        setAssignedOrders([]);
+    ImagePicker.launchImageLibrary(options, (response) => {
+      if (response.didCancel || response.error) {
+        console.log('Image picker cancelled or error');
         return;
       }
 
-      const { data: ordersData, error: ordersError } = await supabase
-        .from("orders")
-        .select("*, users:user_email (name, phone, default_address)")
-        .in("id", orderIds);
-
-      if (ordersError) throw ordersError;
-
-      const orders = riderAssignments
-        .map((assignment) => {
-          const order = ordersData.find((o) => o.id === assignment.order_id);
-          return order ? { ...order, riderAssignment: assignment } : null;
-        })
-        .filter(Boolean);
-
-      setAssignedOrders(orders);
-    } catch (err) {
-      console.error(err);
-      showMessage({ message: "Failed to load orders", type: "danger" });
-    } finally {
-      setLoading(false);
-    }
+      if (response.assets && response.assets[0]) {
+        const asset = response.assets[0];
+        console.log('Image selected:', asset.fileName);
+        switch (type) {
+          case 'photo':
+            setPhotoFile(asset);
+            break;
+          case 'licence':
+            setLicenceFile(asset);
+            break;
+          case 'front':
+            setFrontPlateFile(asset);
+            break;
+          case 'back':
+            setBackPlateFile(asset);
+            break;
+        }
+      }
+    });
   };
 
-  const onRefresh = useCallback(async () => {
-    setRefreshing(true);
-    await fetchAssignedOrders();
-    setRefreshing(false);
-  }, []);
-
-  const updateOrderStatus = async (orderId, updates) => {
+  const uploadFileToSupabase = async (file, bucket) => {
     try {
-      setActionLoading(true);
-      const { error } = await supabase
-        .from("orders")
-        .update(updates)
-        .eq("id", orderId);
+      const safeFileName = `${Date.now()}_${file.fileName || 'image.jpg'}`.replace(/\s+/g, "_");
+      
+      const response = await fetch(file.uri);
+      const blob = await response.blob();
 
-      if (error) throw error;
+      const { error: uploadError } = await supabase.storage
+        .from(bucket)
+        .upload(safeFileName, blob);
 
-      setAssignedOrders((prev) =>
-        prev.map((order) => (order.id === orderId ? { ...order, ...updates } : order))
-      );
+      if (uploadError) throw uploadError;
 
-      if (selectedOrder?.id === orderId)
-        setSelectedOrder({ ...selectedOrder, ...updates });
+      const { data: publicUrlData } = supabase.storage
+        .from(bucket)
+        .getPublicUrl(safeFileName);
 
-      showMessage({ message: "Order updated", type: "success" });
-    } catch (err) {
-      console.error(err);
-      showMessage({ message: "Failed to update order", type: "danger" });
-    } finally {
-      setActionLoading(false);
+      return publicUrlData.publicUrl;
+    } catch (error) {
+      console.error("Upload error:", error);
+      throw error;
     }
   };
 
-  const handlePickupOrder = (orderId) => {
-    Alert.alert("Confirm Pickup", "Mark this order as picked up?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Confirm",
-        onPress: () =>
-          updateOrderStatus(orderId, { handed_to_rider: true, status: "Out for Delivery" }),
-      },
-    ]);
+  const handleSubmit = async () => {
+    setUploading(true);
+
+    try {
+      if (!riderId || !isUuid(riderId)) throw new Error("Invalid Rider UUID");
+
+      const { data: usernameCheck } = await supabase
+        .from("rider_profiles")
+        .select("id")
+        .eq("username", formData.username)
+        .neq("rider_id", riderId);
+
+      if (usernameCheck?.length > 0) {
+        Alert.alert("Error", "⚠️ Username already taken.");
+        setUploading(false);
+        return;
+      }
+
+      let licenceUrlNew = licenceUrl;
+      let profileUrlNew = photoUrl;
+      let frontPlateUrlNew = frontPlateUrl;
+      let backPlateUrlNew = backPlateUrl;
+
+      if (licenceFile)
+        licenceUrlNew = await uploadFileToSupabase(licenceFile, LICENCE_BUCKET);
+      if (photoFile)
+        profileUrlNew = await uploadFileToSupabase(photoFile, PHOTO_BUCKET);
+      if (frontPlateFile)
+        frontPlateUrlNew = await uploadFileToSupabase(frontPlateFile, NUMBERPLATE_BUCKET);
+      if (backPlateFile)
+        backPlateUrlNew = await uploadFileToSupabase(backPlateFile, NUMBERPLATE_BUCKET);
+
+      const { data: existingProfile } = await supabase
+        .from("rider_profiles")
+        .select("*")
+        .eq("rider_id", riderId)
+        .maybeSingle();
+
+      if (existingProfile) {
+        const { error } = await supabase
+          .from("rider_profiles")
+          .update({
+            full_name: formData.name,
+            username: formData.username,
+            password: formData.password,
+            location: formData.location,
+            vehicle_number: formData.vehicle_number,
+            license_photo_url: licenceUrlNew,
+            profile_photo_url: profileUrlNew,
+            front_number_plate_url: frontPlateUrlNew,
+            back_number_plate_url: backPlateUrlNew,
+          })
+          .eq("rider_id", riderId);
+
+        if (error) throw error;
+        Alert.alert("Success", "✅ Rider profile updated!");
+      } else {
+        if (!photoFile || !licenceFile || !frontPlateFile || !backPlateFile) {
+          throw new Error("Please upload all required files.");
+        }
+
+        const { error } = await supabase.from("rider_profiles").insert([
+          {
+            rider_id: riderId,
+            full_name: formData.name,
+            username: formData.username,
+            password: formData.password,
+            location: formData.location,
+            vehicle_number: formData.vehicle_number,
+            license_photo_url: licenceUrlNew,
+            profile_photo_url: profileUrlNew,
+            front_number_plate_url: frontPlateUrlNew,
+            back_number_plate_url: backPlateUrlNew,
+          },
+        ]);
+
+        if (error) throw error;
+        Alert.alert("Success", "✅ Rider profile created!");
+      }
+
+      setLicenceUrl(licenceUrlNew);
+      setPhotoUrl(profileUrlNew);
+      setFrontPlateUrl(frontPlateUrlNew);
+      setBackPlateUrl(backPlateUrlNew);
+
+      setIsEditing(false);
+    } catch (err) {
+      console.error("❌ Error saving rider:", err.message);
+      Alert.alert("Error", err.message || "Failed to save profile.");
+    } finally {
+      setUploading(false);
+    }
   };
 
-  const handleDeliverOrder = (orderId) => {
-    Alert.alert("Confirm Delivery", "Mark this order as delivered?", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Confirm",
-        onPress: () =>
-          updateOrderStatus(orderId, { status: "Delivered", delivered_at: new Date().toISOString() }),
-      },
-    ]);
+  const handleLogout = () => {
+    Alert.alert(
+      "Logout",
+      "Are you sure you want to logout?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Logout",
+          style: "destructive",
+          onPress: () => {
+            if (navigation) {
+              navigation.reset({
+                index: 0,
+                routes: [{ name: 'Login' }],
+              });
+            }
+          },
+        },
+      ]
+    );
   };
 
-  const filteredOrders = assignedOrders.filter((order) => {
-    const matches =
-      order.users?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      order.users?.phone?.includes(searchTerm) ||
-      order.id.toLowerCase().includes(searchTerm.toLowerCase());
-
-    if (currentTab === "assigned")
-      return matches && !order.handed_to_rider && order.status !== "Delivered";
-    if (currentTab === "picked")
-      return matches && order.handed_to_rider && order.status !== "Delivered";
-    if (currentTab === "delivered")
-      return matches && order.status === "Delivered";
-
-    return matches;
-  });
-
-  const getOrderCount = (tab) => {
-    if (tab === "assigned")
-      return assignedOrders.filter((o) => !o.handed_to_rider && o.status !== "Delivered").length;
-    if (tab === "picked")
-      return assignedOrders.filter((o) => o.handed_to_rider && o.status !== "Delivered").length;
-    if (tab === "delivered")
-      return assignedOrders.filter((o) => o.status === "Delivered").length;
-    return 0;
+  const openUrl = (url) => {
+    if (url) {
+      Linking.openURL(url);
+    }
   };
 
-  const renderTabButton = (tabKey, title) => (
-    <TouchableOpacity
-      key={tabKey}
-      style={[
-        styles.tabButton,
-        currentTab === tabKey && styles.activeTab,
-      ]}
-      onPress={() => setCurrentTab(tabKey)}
-    >
-      <Text style={styles.tabButtonText}>
-        {title} ({getOrderCount(tabKey)})
-      </Text>
-    </TouchableOpacity>
-  );
-
-  const openOrderDetail = (order) => {
-    setSelectedOrder(order);
-    setDetailModalVisible(true);
-  };
-
-  const closeOrderDetail = () => {
-    setDetailModalVisible(false);
-    setSelectedOrder(null);
-  };
-
-  const renderOrderCard = ({ item }) => (
-    <TouchableOpacity style={styles.orderCard} onPress={() => openOrderDetail(item)}>
-      <View style={styles.cardHeader}>
-        <Text style={styles.orderId}>#{item.id.slice(0, 8)}</Text>
-        <Text style={styles.status}>{item.status}</Text>
-      </View>
-      <Text>{item.users?.name}</Text>
-      <Text>📍 {item.users?.default_address}</Text>
-      <Text>📞 {item.users?.phone}</Text>
-      <Text>₹{item.total_price}</Text>
-    </TouchableOpacity>
-  );
-
-  if (loading && !refreshing) {
+  if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" />
-        <Text>Loading orders...</Text>
+      <View style={styles.center}>
+        <ActivityIndicator size="large" color="#007bff" />
+        <Text style={styles.loadingText}>Loading profile...</Text>
+      </View>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorText}>⚠️ No current rider selected.</Text>
+      </View>
+    );
+  }
+
+  if (!riderId || !isUuid(riderId)) {
+    return (
+      <View style={styles.center}>
+        <Text style={styles.errorText}>⚠️ Rider UUID missing or invalid.</Text>
       </View>
     );
   }
 
   return (
-    <View style={styles.container}>
-      {/* Search */}
-      <View style={styles.searchContainer}>
-        <Icon name="search" size={20} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search orders..."
-          value={searchTerm}
-          onChangeText={setSearchTerm}
-        />
-      </View>
+    <ScrollView style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        {isEditing ? (
+          <View style={styles.editHeader}>
+            <TouchableOpacity
+              style={styles.backButton}
+              onPress={() => setIsEditing(false)}
+            >
+              <Text style={styles.backButtonText}>← Back</Text>
+            </TouchableOpacity>
+            <Text style={styles.headerTitle}>Edit Profile</Text>
+          </View>
+        ) : (
+          <Text style={styles.headerTitle}>Rider Profile</Text>
+        )}
 
-      {/* Tabs */}
-      <View style={styles.tabs}>
-        {["assigned", "picked", "delivered"].map((tab) =>
-          renderTabButton(tab, tab.charAt(0).toUpperCase() + tab.slice(1))
+        {!isEditing && (
+          <TouchableOpacity
+            style={styles.editButton}
+            onPress={() => setIsEditing(true)}
+          >
+            <Text style={styles.editButtonText}>✏️ Edit</Text>
+          </TouchableOpacity>
         )}
       </View>
 
-      {/* Order List */}
-      <FlatList
-        data={filteredOrders}
-        keyExtractor={(item) => item.id}
-        renderItem={renderOrderCard}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
-      />
-
-      {/* Order Detail Modal */}
-      <Modal visible={detailModalVisible} animationType="slide" onRequestClose={closeOrderDetail}>
-        <ScrollView style={styles.modal}>
-          {selectedOrder && (
-            <>
-              <Text style={styles.modalTitle}>Order #{selectedOrder.id.slice(0, 8)}</Text>
-              <Text>Status: {selectedOrder.status}</Text>
-              <Text>Customer: {selectedOrder.users?.name}</Text>
-              <Text>📞 {selectedOrder.users?.phone}</Text>
-              <Text>📍 {selectedOrder.users?.default_address}</Text>
-              <TouchableOpacity onPress={() => handlePickupOrder(selectedOrder.id)}>
-                <Text>Mark as Picked Up</Text>
-              </TouchableOpacity>
-              <TouchableOpacity onPress={() => handleDeliverOrder(selectedOrder.id)}>
-                <Text>Mark as Delivered</Text>
-              </TouchableOpacity>
-            </>
+      {/* Profile Photo */}
+      <View style={styles.photoSection}>
+        <TouchableOpacity
+          style={styles.photoButton}
+          onPress={() => pickImage('photo')}
+          disabled={!isEditing}
+        >
+          {photoFile ? (
+            <Image source={{ uri: photoFile.uri }} style={styles.profileImage} />
+          ) : photoUrl ? (
+            <Image source={{ uri: photoUrl }} style={styles.profileImage} />
+          ) : (
+            <View style={styles.photoPlaceholder}>
+              <Text style={styles.photoText}>📷 Upload Photo</Text>
+            </View>
           )}
-        </ScrollView>
-      </Modal>
-    </View>
+        </TouchableOpacity>
+      </View>
+
+      {/* Form Fields */}
+      <View style={styles.form}>
+        <Text style={styles.label}>Full Name</Text>
+        <TextInput
+          style={[styles.input, !isEditing && styles.disabled]}
+          value={formData.name}
+          onChangeText={(value) => handleChange('name', value)}
+          editable={isEditing}
+          placeholder="Enter full name"
+        />
+
+        <Text style={styles.label}>Username</Text>
+        <TextInput
+          style={[styles.input, !isEditing && styles.disabled]}
+          value={formData.username}
+          onChangeText={(value) => handleChange('username', value)}
+          editable={isEditing}
+          placeholder="Enter username"
+        />
+
+        <Text style={styles.label}>Password</Text>
+        <TextInput
+          style={[styles.input, !isEditing && styles.disabled]}
+          value={formData.password}
+          onChangeText={(value) => handleChange('password', value)}
+          editable={isEditing}
+          secureTextEntry
+          placeholder="Enter password"
+        />
+
+        <Text style={styles.label}>Vehicle Number</Text>
+        <TextInput
+          style={[styles.input, !isEditing && styles.disabled]}
+          value={formData.vehicle_number}
+          onChangeText={(value) => handleChange('vehicle_number', value)}
+          editable={isEditing}
+          placeholder="Enter vehicle number"
+        />
+
+        <Text style={styles.label}>Location (Auto-detected)</Text>
+        <TextInput
+          style={[styles.input, styles.disabled]}
+          value={formData.location}
+          editable={false}
+          multiline
+          placeholder="Location will be auto-detected"
+        />
+
+        {/* File Upload Buttons */}
+        {isEditing && (
+          <View style={styles.uploadsSection}>
+            <Text style={styles.sectionTitle}>Required Documents</Text>
+            
+            <TouchableOpacity
+              style={styles.uploadButton}
+              onPress={() => pickImage('licence')}
+            >
+              <Text style={styles.uploadText}>
+                {licenceFile ? '✓ Licence Photo Selected' : '📄 Upload Driving Licence'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.uploadButton}
+              onPress={() => pickImage('front')}
+            >
+              <Text style={styles.uploadText}>
+                {frontPlateFile ? '✓ Front Plate Selected' : '📄 Upload Front Number Plate'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.uploadButton}
+              onPress={() => pickImage('back')}
+            >
+              <Text style={styles.uploadText}>
+                {backPlateFile ? '✓ Back Plate Selected' : '📄 Upload Back Number Plate'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        )}
+
+        {/* View existing files */}
+        <View style={styles.viewSection}>
+          {licenceUrl && (
+            <TouchableOpacity onPress={() => openUrl(licenceUrl)}>
+              <Text style={styles.viewLink}>👀 View Current Licence</Text>
+            </TouchableOpacity>
+          )}
+          {frontPlateUrl && (
+            <TouchableOpacity onPress={() => openUrl(frontPlateUrl)}>
+              <Text style={styles.viewLink}>👀 View Front Plate</Text>
+            </TouchableOpacity>
+          )}
+          {backPlateUrl && (
+            <TouchableOpacity onPress={() => openUrl(backPlateUrl)}>
+              <Text style={styles.viewLink}>👀 View Back Plate</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+
+      {/* Action Buttons */}
+      <View style={styles.actions}>
+        {isEditing && (
+          <TouchableOpacity
+            style={[styles.saveButton, uploading && styles.disabled]}
+            onPress={handleSubmit}
+            disabled={uploading}
+          >
+            <Text style={styles.saveButtonText}>
+              {uploading ? "💾 Saving..." : "💾 Save Profile"}
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
+          <Text style={styles.logoutButtonText}>🚪 Logout</Text>
+        </TouchableOpacity>
+      </View>
+    </ScrollView>
   );
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 10 },
-  searchContainer: { flexDirection: "row", alignItems: "center", padding: 5 },
-  searchInput: { flex: 1, borderWidth: 1, padding: 5, borderRadius: 5 },
-  tabs: { flexDirection: "row", justifyContent: "space-around", marginVertical: 10 },
-  tabButton: { padding: 10 },
-  activeTab: { borderBottomWidth: 2 },
-  tabButtonText: { fontWeight: "bold" },
-  orderCard: { padding: 10, borderWidth: 1, marginVertical: 5, borderRadius: 5 },
-  cardHeader: { flexDirection: "row", justifyContent: "space-between" },
-  orderId: { fontWeight: "bold" },
-  status: { color: "green" },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  modal: { flex: 1, padding: 20 },
-  modalTitle: { fontSize: 18, fontWeight: "bold" },
+  container: {
+    flex: 1,
+    backgroundColor: "#f5f5f5",
+  },
+  center: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 20,
+  },
+  loadingText: {
+    marginTop: 10,
+    fontSize: 16,
+    color: "#666",
+  },
+  errorText: {
+    fontSize: 16,
+    color: "#d32f2f",
+    textAlign: "center",
+  },
+  header: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 20,
+    backgroundColor: "#fff",
+    borderBottomWidth: 1,
+    borderBottomColor: "#e0e0e0",
+  },
+  editHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    flex: 1,
+  },
+  backButton: {
+    marginRight: 15,
+  },
+  backButtonText: {
+    fontSize: 16,
+    color: "#2196f3",
+  },
+  headerTitle: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: "#333",
+  },
+  editButton: {
+    backgroundColor: "#2196f3",
+    paddingHorizontal: 15,
+    paddingVertical: 8,
+    borderRadius: 20,
+  },
+  editButtonText: {
+    color: "#fff",
+    fontSize: 14,
+  },
+  photoSection: {
+    alignItems: "center",
+    padding: 20,
+    backgroundColor: "#fff",
+  },
+  photoButton: {
+    width: 100,
+    height: 100,
+    borderRadius: 50,
+    overflow: "hidden",
+  },
+  profileImage: {
+    width: "100%",
+    height: "100%",
+  },
+  photoPlaceholder: {
+    width: "100%",
+    height: "100%",
+    backgroundColor: "#e0e0e0",
+    justifyContent: "center",
+    alignItems: "center",
+    borderRadius: 50,
+  },
+  photoText: {
+    fontSize: 12,
+    color: "#666",
+    textAlign: "center",
+  },
+  form: {
+    padding: 20,
+  },
+  label: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#333",
+    marginBottom: 8,
+    marginTop: 15,
+  },
+  input: {
+    backgroundColor: "#fff",
+    borderWidth: 1,
+    borderColor: "#e0e0e0",
+    borderRadius: 8,
+    padding: 15,
+    fontSize: 16,
+  },
+  disabled: {
+    backgroundColor: "#f5f5f5",
+    color: "#999",
+  },
+  uploadsSection: {
+    marginTop: 20,
+    padding: 15,
+    backgroundColor: "#fff",
+    borderRadius: 10,
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    marginBottom: 15,
+    color: "#333",
+  },
+  uploadButton: {
+    backgroundColor: "#e3f2fd",
+    padding: 15,
+    borderRadius: 8,
+    marginBottom: 10,
+    alignItems: "center",
+  },
+  uploadText: {
+    color: "#1976d2",
+    fontSize: 14,
+  },
+  viewSection: {
+    marginTop: 15,
+  },
+  viewLink: {
+    color: "#2196f3",
+    fontSize: 14,
+    marginBottom: 10,
+    textDecorationLine: "underline",
+  },
+  actions: {
+    padding: 20,
+  },
+  saveButton: {
+    backgroundColor: "#4caf50",
+    padding: 15,
+    borderRadius: 8,
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  saveButtonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  logoutButton: {
+    backgroundColor: "#f44336",
+    padding: 15,
+    borderRadius: 8,
+    alignItems: "center",
+  },
+  logoutButtonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "600",
+  },
 });
 
 export default RiderProfile;

@@ -969,225 +969,972 @@
 
 
 //Corrected Version
-import React, { useState, useEffect, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import {
   View,
   Text,
   ScrollView,
-  RefreshControl,
   TouchableOpacity,
   ActivityIndicator,
+  TextInput,
+  Alert,
+  Modal,
+  FlatList,
   StyleSheet,
+  RefreshControl,
 } from "react-native";
 import { supabase } from "../../supabase";
 
-const RiderOrders = ({ riderId }) => {
+const RiderOrders = ({ currentUser }) => {
   const [assignedOrders, setAssignedOrders] = useState([]);
-  const [refreshing, setRefreshing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState(null);
+  const [currentTab, setCurrentTab] = useState("assigned");
+  const [searchTerm, setSearchTerm] = useState("");
+  const [modalVisible, setModalVisible] = useState(false);
   const channelRef = useRef(null);
 
-  // 🧠 Fetch orders assigned to the rider
-  const fetchAssignedOrders = async () => {
-    try {
-      console.log("Fetching orders for rider:", riderId);
-      if (!riderId) {
-        console.warn("⚠️ Rider ID is undefined");
-        setLoading(false);
-        return;
-      }
+  const riderId = currentUser?.id || currentUser?.unique_id;
 
-      const { data, error } = await supabase
-        .from("order_riders")
-        .select("*, orders(*, customers(*))")
-        .eq("rider_id", riderId);
-
-      if (error) throw error;
-
-      const assignedOrdersData = (data || []).map((record) => ({
-        id: record.orders.id,
-        status: record.orders.status,
-        items: record.orders.items,
-        customer_name: record.orders.customers?.name,
-        customer_phone: record.orders.customers?.phone,
-        customer_address: record.orders.customers?.address,
-        amount: record.orders.total_amount,
-      }));
-
-      setAssignedOrders(assignedOrdersData);
-      console.log("✅ Orders fetched:", assignedOrdersData.length);
-    } catch (err) {
-      console.error("❌ Error fetching assigned orders:", err.message);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
-
-  // 🔄 Set up Supabase realtime updates
-  const setupRealTimeUpdates = () => {
-    if (!riderId) return;
-
-    console.log("🔔 Subscribing to real-time order updates...");
-    channelRef.current = supabase
-      .channel("rider_order_updates")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "order_riders",
-          filter: `rider_id=eq.${riderId}`,
-        },
-        (payload) => {
-          console.log("🔁 Real-time update received:", payload);
-          fetchAssignedOrders();
-        }
-      )
-      .subscribe();
-  };
-
-  // 🧹 Cleanup subscription when unmounting
   useEffect(() => {
-    fetchAssignedOrders();
-    setupRealTimeUpdates();
+    const fetchAssignedOrders = async () => {
+      setLoading(true);
+
+      try {
+        const { data: riderAssignments, error: riderError } = await supabase
+          .from("order_riders")
+          .select("*")
+          .eq("rider_id", riderId);
+
+        if (riderError) {
+          console.error("Error fetching rider assignments:", riderError);
+          Alert.alert("Error", "Failed to load rider assignments");
+          setLoading(false);
+          return;
+        }
+
+        const orderIds = riderAssignments.map((assignment) => assignment.order_id);
+        const { data: ordersData, error: ordersError } = await supabase
+          .from("orders")
+          .select("*, users:user_email (name, phone, default_address)")
+          .in("id", orderIds);
+
+        if (ordersError) {
+          console.error("Error fetching orders:", ordersError);
+          Alert.alert("Error", "Failed to load orders");
+          setLoading(false);
+          return;
+        }
+
+        const validOrders = riderAssignments
+          .map((assignment) => {
+            const order = ordersData.find((o) => o.id === assignment.order_id);
+            return order
+              ? {
+                  ...order,
+                  riderAssignment: assignment,
+                }
+              : null;
+          })
+          .filter(Boolean);
+
+        setAssignedOrders(validOrders);
+      } catch (error) {
+        console.error("Fetch error:", error);
+        Alert.alert("Error", "Failed to fetch orders");
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    };
+
+    if (riderId) {
+      fetchAssignedOrders();
+
+      // Set up real-time updates
+      channelRef.current = supabase
+        .channel("rider_order_updates")
+        .on(
+          "postgres_changes",
+          {
+            event: "*",
+            schema: "public",
+            table: "order_riders",
+            filter: `rider_id=eq.${riderId}`,
+          },
+          () => {
+            fetchAssignedOrders();
+          }
+        )
+        .subscribe();
+    }
 
     return () => {
       if (channelRef.current) {
-        console.log("🧹 Removing Supabase channel...");
         supabase.removeChannel(channelRef.current);
       }
     };
   }, [riderId]);
 
-  const onRefresh = () => {
-    console.log("🔃 Manual refresh triggered");
-    setRefreshing(true);
-    fetchAssignedOrders();
+  const updateOrderStatus = async (orderId, updates) => {
+    const order = assignedOrders.find((o) => o.id === orderId);
+    if (order?.riderAssignment?.cancelled_by_rider) {
+      Alert.alert("Error", "Cannot update status for a cancelled order");
+      return;
+    }
+
+    try {
+      // Auto-update payment_status when delivered
+      if (updates.status === "Delivered") {
+        updates.payment_status = "Paid";
+      }
+
+      const { error } = await supabase
+        .from("orders")
+        .update(updates)
+        .eq("id", orderId);
+
+      if (error) throw error;
+
+      Alert.alert("Success", "Order status updated successfully!");
+      setAssignedOrders(
+        assignedOrders.map((order) =>
+          order.id === orderId ? { ...order, ...updates } : order
+        )
+      );
+    } catch (error) {
+      console.error("Error updating order:", error);
+      Alert.alert("Error", "Failed to update order status");
+    }
   };
 
-  // Filter out cancelled orders
-  const filteredOrders = assignedOrders.filter(
-    (order) => order.status !== "cancelled"
+  const cancelOrderByRider = async (orderId, reason) => {
+    try {
+      const { error: riderError } = await supabase
+        .from("order_riders")
+        .update({
+          cancelled_by_rider: true,
+          cancellation_reason: reason,
+        })
+        .eq("rider_id", riderId)
+        .eq("order_id", orderId);
+
+      if (riderError) throw riderError;
+
+      const { error: orderError } = await supabase
+        .from("orders")
+        .update({
+          status: "Cancelled",
+          cancellation_by: "rider",
+          cancelled_at: new Date().toISOString(),
+          cancellation_reason: reason,
+        })
+        .eq("id", orderId);
+
+      if (orderError) throw orderError;
+
+      Alert.alert("Success", "Order cancelled successfully!");
+
+      setAssignedOrders((prev) =>
+        prev.map((order) =>
+          order.id === orderId
+            ? {
+                ...order,
+                status: "Cancelled",
+                cancellation_by: "rider",
+                riderAssignment: {
+                  ...order.riderAssignment,
+                  cancelled_by_rider: true,
+                  cancellation_reason: reason,
+                },
+              }
+            : order
+        )
+      );
+      setSelectedOrder(null);
+      setModalVisible(false);
+    } catch (error) {
+      console.error("Cancel error:", error.message);
+      Alert.alert("Error", "Failed to cancel order");
+    }
+  };
+
+  const handleCancelOrder = (orderId) => {
+    Alert.prompt(
+      "Cancel Order",
+      "Enter cancellation reason:",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Confirm",
+          onPress: (reason) => {
+            if (reason) cancelOrderByRider(orderId, reason);
+          },
+        },
+      ],
+      "plain-text"
+    );
+  };
+
+  const filteredOrders = assignedOrders.filter((order) => {
+    const searchMatch =
+      order.users?.name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      order.users?.phone?.includes(searchTerm) ||
+      order.id.toLowerCase().includes(searchTerm.toLowerCase());
+
+    if (currentTab === "assigned") {
+      return (
+        searchMatch &&
+        !order.handed_to_rider &&
+        order.status !== "Delivered" &&
+        !order.riderAssignment.cancelled_by_rider
+      );
+    } else if (currentTab === "picked") {
+      return (
+        searchMatch &&
+        order.handed_to_rider &&
+        order.status !== "Delivered" &&
+        !order.riderAssignment.cancelled_by_rider
+      );
+    } else if (currentTab === "delivered") {
+      return searchMatch && order.status === "Delivered";
+    } else if (currentTab === "cancelled") {
+      return searchMatch && order.riderAssignment.cancelled_by_rider;
+    }
+    return searchMatch;
+  });
+
+  const getOrderCount = (status) => {
+    if (status === "assigned") {
+      return assignedOrders.filter(
+        (order) =>
+          !order.handed_to_rider &&
+          order.status !== "Delivered" &&
+          !order.riderAssignment.cancelled_by_rider
+      ).length;
+    } else if (status === "picked") {
+      return assignedOrders.filter(
+        (order) =>
+          order.handed_to_rider &&
+          order.status !== "Delivered" &&
+          !order.riderAssignment.cancelled_by_rider
+      ).length;
+    } else if (status === "delivered") {
+      return assignedOrders.filter((order) => order.status === "Delivered")
+        .length;
+    } else if (status === "cancelled") {
+      return assignedOrders.filter(
+        (order) => order.riderAssignment.cancelled_by_rider
+      ).length;
+    }
+    return 0;
+  };
+
+  const getStatusStyle = (status) => {
+    switch (status?.toLowerCase()) {
+      case 'pending':
+        return styles.statusPending;
+      case 'shipped':
+        return styles.statusShipped;
+      case 'delivered':
+        return styles.statusDelivered;
+      case 'cancelled':
+        return styles.statusCancelled;
+      default:
+        return styles.statusDefault;
+    }
+  };
+
+  const onRefresh = () => {
+    setRefreshing(true);
+    // Trigger re-fetch by updating riderId dependency
+  };
+
+  const renderOrderItem = ({ item: order }) => (
+    <TouchableOpacity
+      style={[
+        styles.orderCard,
+        selectedOrder?.id === order.id && styles.selectedCard
+      ]}
+      onPress={() => {
+        setSelectedOrder(order);
+        setModalVisible(true);
+      }}
+    >
+      <View style={styles.cardHeader}>
+        <Text style={styles.orderId}>#{order.id.slice(0, 8)}</Text>
+        <View style={[styles.statusBadge, getStatusStyle(order.status)]}>
+          <Text style={styles.statusText}>{order.status}</Text>
+        </View>
+      </View>
+      
+      <Text style={styles.customerName}>
+        {order.users?.name || order.user_email}
+      </Text>
+      
+      <Text style={styles.orderTime}>
+        {new Date(order.created_at).toLocaleTimeString()}
+      </Text>
+      
+      <Text style={styles.deliveryAddress}>
+        📍 {order.users?.default_address}
+      </Text>
+      
+      <View style={styles.itemsPreview}>
+        {Array.isArray(order.items) ? (
+          <>
+            {order.items.slice(0, 2).map((item, index) => (
+              <Text key={index} style={styles.itemText}>
+                {item.product_name} × {item.quantity}
+              </Text>
+            ))}
+            {order.items.length > 2 && (
+              <Text style={styles.moreItems}>
+                +{order.items.length - 2} more
+              </Text>
+            )}
+          </>
+        ) : (
+          <Text>Invalid items</Text>
+        )}
+      </View>
+      
+      <Text style={styles.orderTotal}>₹{order.total_price}</Text>
+    </TouchableOpacity>
   );
 
-  // 🕐 Loading UI
-  if (loading && !refreshing) {
+  if (loading) {
     return (
-      <View style={styles.centered}>
-        <ActivityIndicator size="large" color="#28a745" />
-        <Text style={styles.loadingText}>Loading orders...</Text>
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#007bff" />
+        <Text style={styles.loadingText}>Loading Assigned Orders...</Text>
       </View>
     );
   }
 
-  // ❌ Empty state UI
-  if (filteredOrders.length === 0) {
-    return (
-      <ScrollView
-        contentContainerStyle={styles.centered}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
-      >
-        <Text style={styles.emptyText}>No orders assigned yet.</Text>
-      </ScrollView>
-    );
-  }
-
-  // ✅ Main Orders UI
   return (
-    <ScrollView
-      contentContainerStyle={styles.container}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-      }
-    >
-      {filteredOrders.map((order) => (
-        <View key={order.id} style={styles.orderCard}>
-          <Text style={styles.orderId}>Order ID: {order.id}</Text>
-          <Text style={styles.orderStatus}>Status: {order.status}</Text>
-          <Text style={styles.orderItems}>Items: {order.items}</Text>
-          <Text style={styles.customerInfo}>👤 {order.customer_name}</Text>
-          <Text style={styles.customerInfo}>📞 {order.customer_phone}</Text>
-          <Text style={styles.customerInfo}>🏠 {order.customer_address}</Text>
-          <Text style={styles.amount}>💰 ₹{order.amount}</Text>
+    <View style={styles.container}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Text style={styles.headerTitle}>🛵 Rider Orders Dashboard</Text>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search by customer name, phone or order ID..."
+          value={searchTerm}
+          onChangeText={setSearchTerm}
+        />
+      </View>
 
-          <TouchableOpacity style={styles.viewButton}>
-            <Text style={styles.viewButtonText}>View Details</Text>
-          </TouchableOpacity>
+      {/* Tabs */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tabsContainer}>
+        <TouchableOpacity
+          style={[
+            styles.tabButton,
+            currentTab === "assigned" && styles.activeTab,
+            currentTab === "assigned" && styles.pendingTab
+          ]}
+          onPress={() => setCurrentTab("assigned")}
+        >
+          <Text style={[styles.tabText, currentTab === "assigned" && styles.activeTabText]}>
+            Assigned ({getOrderCount("assigned")})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.tabButton,
+            currentTab === "picked" && styles.activeTab,
+            currentTab === "picked" && styles.shippedTab
+          ]}
+          onPress={() => setCurrentTab("picked")}
+        >
+          <Text style={[styles.tabText, currentTab === "picked" && styles.activeTabText]}>
+            Picked Up ({getOrderCount("picked")})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.tabButton,
+            currentTab === "delivered" && styles.activeTab,
+            currentTab === "delivered" && styles.deliveredTab
+          ]}
+          onPress={() => setCurrentTab("delivered")}
+        >
+          <Text style={[styles.tabText, currentTab === "delivered" && styles.activeTabText]}>
+            Delivered ({getOrderCount("delivered")})
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={[
+            styles.tabButton,
+            currentTab === "cancelled" && styles.activeTab,
+            currentTab === "cancelled" && styles.cancelledTab
+          ]}
+          onPress={() => setCurrentTab("cancelled")}
+        >
+          <Text style={[styles.tabText, currentTab === "cancelled" && styles.activeTabText]}>
+            Cancelled ({getOrderCount("cancelled")})
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+
+      {/* Orders List */}
+      {filteredOrders.length === 0 ? (
+        <View style={styles.noOrdersContainer}>
+          <Text style={styles.noOrdersText}>No orders found in this category</Text>
         </View>
-      ))}
-    </ScrollView>
+      ) : (
+        <FlatList
+          data={filteredOrders}
+          renderItem={renderOrderItem}
+          keyExtractor={(item) => item.id}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
+          contentContainerStyle={styles.ordersList}
+        />
+      )}
+
+      {/* Order Detail Modal */}
+      <Modal
+        animationType="slide"
+        transparent={false}
+        visible={modalVisible}
+        onRequestClose={() => setModalVisible(false)}
+      >
+        {selectedOrder && (
+          <ScrollView style={styles.modalContainer}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>
+                Order #{selectedOrder.id.slice(0, 8)}
+              </Text>
+              <TouchableOpacity
+                style={styles.closeButton}
+                onPress={() => setModalVisible(false)}
+              >
+                <Text style={styles.closeButtonText}>×</Text>
+              </TouchableOpacity>
+            </View>
+
+            <View style={[styles.statusBadge, getStatusStyle(selectedOrder.status)]}>
+              <Text style={styles.statusText}>{selectedOrder.status}</Text>
+            </View>
+
+            {/* Customer Info */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Customer Information</Text>
+              <Text style={styles.customerNameLarge}>
+                {selectedOrder.users?.name || selectedOrder.user_email}
+              </Text>
+              <Text style={styles.customerDetail}>
+                Phone: {selectedOrder.users?.phone || "N/A"}
+              </Text>
+              <Text style={styles.customerDetail}>
+                Delivery Address: {selectedOrder.users?.default_address}
+              </Text>
+            </View>
+
+            {/* Order Items */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Items:</Text>
+              {Array.isArray(selectedOrder.items) ? (
+                selectedOrder.items.map((item, index) => (
+                  <View key={index} style={styles.itemRow}>
+                    <Text style={styles.itemName}>{item.product_name}</Text>
+                    <Text style={styles.itemQty}>× {item.quantity}</Text>
+                    <Text style={styles.itemPrice}>₹{item.price * item.quantity}</Text>
+                  </View>
+                ))
+              ) : (
+                <Text>Invalid items format</Text>
+              )}
+            </View>
+
+            {/* Order Summary */}
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle}>Order Summary</Text>
+              {(() => {
+                const subtotal = Array.isArray(selectedOrder.items)
+                  ? selectedOrder.items.reduce(
+                      (sum, item) => sum + item.price * item.quantity,
+                      0
+                    )
+                  : 0;
+
+                const discount = selectedOrder.discount || 0;
+                const tax = (subtotal - discount) * 0.05;
+                const deliveryFee = selectedOrder.delivery_fee || 0;
+                const platformFee = selectedOrder.platform_fee || 0;
+                const total = subtotal - discount + tax + deliveryFee + platformFee;
+
+                return (
+                  <View style={styles.summaryContainer}>
+                    <View style={styles.summaryRow}>
+                      <Text>Subtotal:</Text>
+                      <Text>₹{subtotal.toFixed(2)}</Text>
+                    </View>
+                    <View style={styles.summaryRow}>
+                      <Text>Discount:</Text>
+                      <Text>-₹{discount.toFixed(2)}</Text>
+                    </View>
+                    <View style={styles.summaryRow}>
+                      <Text>Tax (5%):</Text>
+                      <Text>₹{tax.toFixed(2)}</Text>
+                    </View>
+                    <View style={styles.summaryRow}>
+                      <Text>Delivery Fee:</Text>
+                      <Text>₹{deliveryFee.toFixed(2)}</Text>
+                    </View>
+                    <View style={styles.summaryRow}>
+                      <Text>Platform Fee:</Text>
+                      <Text>₹{platformFee.toFixed(2)}</Text>
+                    </View>
+                    <View style={[styles.summaryRow, styles.totalRow]}>
+                      <Text style={styles.totalText}>Total:</Text>
+                      <Text style={styles.totalText}>₹{total.toFixed(2)}</Text>
+                    </View>
+                  </View>
+                );
+              })()}
+            </View>
+
+            {/* Cancellation Info */}
+            {selectedOrder.riderAssignment.cancelled_by_rider && (
+              <View style={styles.cancelInfoBox}>
+                <Text style={styles.cancelTitle}>This order has been cancelled</Text>
+                <Text style={styles.cancelReason}>
+                  Reason: {selectedOrder.riderAssignment.cancellation_reason}
+                </Text>
+              </View>
+            )}
+
+            {/* Order Meta */}
+            <View style={styles.section}>
+              <Text style={styles.metaText}>
+                Order Date: {new Date(selectedOrder.created_at).toLocaleString()}
+              </Text>
+              <Text style={styles.metaText}>
+                Payment: {selectedOrder.payment_status || "Pending"}
+              </Text>
+            </View>
+
+            {/* Action Buttons */}
+            {!selectedOrder.riderAssignment.cancelled_by_rider && (
+              <View style={styles.actionsContainer}>
+                <View style={styles.timelineContainer}>
+                  <TouchableOpacity
+                    style={[
+                      styles.timelineButton,
+                      selectedOrder.handed_to_rider && styles.completedButton
+                    ]}
+                    onPress={() =>
+                      updateOrderStatus(selectedOrder.id, {
+                        handed_to_rider: true,
+                        status: "Shipped",
+                      })
+                    }
+                    disabled={selectedOrder.handed_to_rider}
+                  >
+                    <Text style={styles.timelineButtonText}>
+                      {selectedOrder.handed_to_rider ? "✓ Picked Up" : "Pick Up Order"}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.timelineButton,
+                      selectedOrder.status === "Delivered" && styles.completedButton
+                    ]}
+                    onPress={() =>
+                      updateOrderStatus(selectedOrder.id, {
+                        status: "Delivered",
+                      })
+                    }
+                    disabled={
+                      !selectedOrder.handed_to_rider ||
+                      selectedOrder.status === "Delivered"
+                    }
+                  >
+                    <Text style={styles.timelineButtonText}>
+                      {selectedOrder.status === "Delivered"
+                        ? "✓ Delivered"
+                        : "Mark Delivered"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+
+                <View style={styles.actionButtonsRow}>
+                  <TouchableOpacity
+                    style={styles.printButton}
+                    onPress={() => Alert.alert("Print", "Print functionality not available in mobile app")}
+                  >
+                    <Text style={styles.printButtonText}>Print Receipt</Text>
+                  </TouchableOpacity>
+
+                  {selectedOrder.status !== "Delivered" && (
+                    <TouchableOpacity
+                      style={styles.cancelButton}
+                      onPress={() => handleCancelOrder(selectedOrder.id)}
+                    >
+                      <Text style={styles.cancelButtonText}>Cancel Order</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              </View>
+            )}
+          </ScrollView>
+        )}
+      </Modal>
+    </View>
   );
 };
 
-export default RiderOrders;
-
 const styles = StyleSheet.create({
   container: {
-    padding: 16,
-    backgroundColor: "#fff",
-  },
-  centered: {
     flex: 1,
-    alignItems: "center",
+    backgroundColor: "#f8f9fa",
+  },
+  loadingContainer: {
+    flex: 1,
     justifyContent: "center",
-    paddingTop: 80,
+    alignItems: "center",
+    backgroundColor: "#f8f9fa",
   },
   loadingText: {
     marginTop: 10,
     fontSize: 16,
-    color: "#555",
+    color: "#666",
   },
-  emptyText: {
-    fontSize: 18,
-    color: "#888",
+  header: {
+    backgroundColor: "#fff",
+    padding: 15,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e9ecef",
   },
-  orderCard: {
-    backgroundColor: "#f9f9f9",
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 14,
-    elevation: 3,
-    shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
-    shadowOffset: { width: 0, height: 2 },
-  },
-  orderId: {
+  headerTitle: {
+    fontSize: 24,
     fontWeight: "bold",
-    fontSize: 16,
     color: "#333",
+    marginBottom: 10,
   },
-  orderStatus: {
-    color: "#007bff",
-    marginTop: 4,
-  },
-  orderItems: {
-    marginTop: 6,
-    fontSize: 14,
-    color: "#444",
-  },
-  customerInfo: {
-    fontSize: 13,
-    color: "#555",
-    marginTop: 3,
-  },
-  amount: {
-    marginTop: 8,
-    fontWeight: "bold",
-    color: "#28a745",
-  },
-  viewButton: {
-    marginTop: 10,
-    backgroundColor: "#28a745",
-    paddingVertical: 8,
+  searchInput: {
+    backgroundColor: "#f8f9fa",
     borderRadius: 8,
-    alignItems: "center",
+    padding: 12,
+    fontSize: 16,
+    borderWidth: 1,
+    borderColor: "#dee2e6",
   },
-  viewButtonText: {
+  tabsContainer: {
+    backgroundColor: "#fff",
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e9ecef",
+  },
+  tabButton: {
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    marginHorizontal: 5,
+    borderRadius: 20,
+    backgroundColor: "#f8f9fa",
+  },
+  activeTab: {
+    backgroundColor: "#007bff",
+  },
+  pendingTab: {
+    backgroundColor: "#ffc107",
+  },
+  shippedTab: {
+    backgroundColor: "#17a2b8",
+  },
+  deliveredTab: {
+    backgroundColor: "#28a745",
+  },
+  cancelledTab: {
+    backgroundColor: "#dc3545",
+  },
+  tabText: {
+    fontSize: 14,
+    color: "#666",
+    fontWeight: "500",
+  },
+  activeTabText: {
     color: "#fff",
     fontWeight: "bold",
   },
+  ordersList: {
+    padding: 15,
+  },
+  orderCard: {
+    backgroundColor: "#fff",
+    borderRadius: 12,
+    padding: 15,
+    marginBottom: 15,
+    elevation: 2,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  selectedCard: {
+    borderColor: "#007bff",
+    borderWidth: 2,
+  },
+  cardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginBottom: 10,
+  },
+  orderId: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: "#333",
+  },
+  statusBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 12,
+    alignSelf: "flex-start",
+  },
+  statusPending: {
+    backgroundColor: "#ffc107",
+  },
+  statusShipped: {
+    backgroundColor: "#17a2b8",
+  },
+  statusDelivered: {
+    backgroundColor: "#28a745",
+  },
+  statusCancelled: {
+    backgroundColor: "#dc3545",
+  },
+  statusDefault: {
+    backgroundColor: "#6c757d",
+  },
+  statusText: {
+    color: "#fff",
+    fontSize: 12,
+    fontWeight: "bold",
+  },
+  customerName: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#333",
+    marginBottom: 5,
+  },
+  orderTime: {
+    fontSize: 14,
+    color: "#666",
+    marginBottom: 5,
+  },
+  deliveryAddress: {
+    fontSize: 14,
+    color: "#666",
+    marginBottom: 10,
+  },
+  itemsPreview: {
+    marginBottom: 10,
+  },
+  itemText: {
+    fontSize: 14,
+    color: "#444",
+  },
+  moreItems: {
+    fontSize: 14,
+    color: "#666",
+    fontStyle: "italic",
+  },
+  orderTotal: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#28a745",
+    textAlign: "right",
+  },
+  noOrdersContainer: {
+    flex: 1,
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 40,
+  },
+  noOrdersText: {
+    fontSize: 18,
+    color: "#666",
+    textAlign: "center",
+  },
+  modalContainer: {
+    flex: 1,
+    backgroundColor: "#fff",
+  },
+  modalHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: "#e9ecef",
+  },
+  modalTitle: {
+    fontSize: 20,
+    fontWeight: "bold",
+    color: "#333",
+  },
+  closeButton: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "#f8f9fa",
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  closeButtonText: {
+    fontSize: 20,
+    color: "#666",
+  },
+  section: {
+    padding: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f8f9fa",
+  },
+  sectionTitle: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#333",
+    marginBottom: 10,
+  },
+  customerNameLarge: {
+    fontSize: 18,
+    fontWeight: "600",
+    color: "#333",
+    marginBottom: 8,
+  },
+  customerDetail: {
+    fontSize: 16,
+    color: "#666",
+    marginBottom: 5,
+  },
+  itemRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: "#f8f9fa",
+  },
+  itemName: {
+    flex: 1,
+    fontSize: 16,
+    color: "#333",
+  },
+  itemQty: {
+    fontSize: 16,
+    color: "#666",
+    marginHorizontal: 10,
+  },
+  itemPrice: {
+    fontSize: 16,
+    fontWeight: "600",
+    color: "#28a745",
+  },
+  summaryContainer: {
+    backgroundColor: "#f8f9fa",
+    padding: 15,
+    borderRadius: 8,
+  },
+  summaryRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingVertical: 5,
+  },
+  totalRow: {
+    borderTopWidth: 2,
+    borderTopColor: "#dee2e6",
+    marginTop: 10,
+    paddingTop: 10,
+  },
+  totalText: {
+    fontSize: 18,
+    fontWeight: "bold",
+    color: "#333",
+  },
+  cancelInfoBox: {
+    backgroundColor: "#f8d7da",
+    padding: 15,
+    margin: 20,
+    borderRadius: 8,
+    borderLeftWidth: 4,
+    borderLeftColor: "#dc3545",
+  },
+  cancelTitle: {
+    fontSize: 16,
+    fontWeight: "bold",
+    color: "#721c24",
+    marginBottom: 5,
+  },
+  cancelReason: {
+    fontSize: 14,
+    color: "#721c24",
+  },
+  metaText: {
+    fontSize: 14,
+    color: "#666",
+    marginBottom: 5,
+  },
+  actionsContainer: {
+    padding: 20,
+  },
+  timelineContainer: {
+    marginBottom: 20,
+  },
+  timelineButton: {
+    backgroundColor: "#007bff",
+    padding: 15,
+    borderRadius: 8,
+    marginBottom: 10,
+    alignItems: "center",
+  },
+  completedButton: {
+    backgroundColor: "#28a745",
+  },
+  timelineButtonText: {
+    color: "#fff",
+    fontSize: 16,
+    fontWeight: "600",
+  },
+  actionButtonsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  printButton: {
+    backgroundColor: "#6c757d",
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 8,
+    flex: 1,
+    marginRight: 10,
+    alignItems: "center",
+  },
+  printButtonText: {
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  cancelButton: {
+    backgroundColor: "#dc3545",
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    borderRadius: 8,
+    flex: 1,
+    alignItems: "center",
+  },
+  cancelButtonText: {
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "600",
+  },
 });
+
+export default RiderOrders;
