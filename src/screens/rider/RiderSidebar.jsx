@@ -4,7 +4,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from "react-native";
 const RiderSidebar = ({ name, setActivePage, onChatToggle }) => {
   const menuItems = [
     { key: "dashboard", icon: "🏠", label: "Dashboard" },
-    { key: "profile", icon: "👤", label: "Profile" },
+    { key: "riderprofile", icon: "👤", label: "Profile" },
     { key: "orders", icon: "📦", label: "Order Management" },
     { key: "earnings", icon: "💰", label: "Earnings" },
     { key: "chat", icon: "💬", label: "Chat with Admin", action: onChatToggle },

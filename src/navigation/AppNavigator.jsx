@@ -773,7 +773,9 @@ export default function AppNavigator() {
           <>
             {/* ------------------- ROLE-BASED DRAWERS ------------------- */}
             {userRole === "admin" && (
-              <Stack.Screen name="Admin" component={AdminDrawer} />
+              <Stack.Screen name="Admin">
+                {(props) => <AdminDrawer {...props} currentUser={currentUser} />}
+              </Stack.Screen>
             )}
             {userRole === "rider" && (
               <Stack.Screen name="Rider">
